@@ -1,12 +1,37 @@
 # APGuard
 
-**Accounts payable leakage detection, with an honest evaluation.**
+<img src="docs/images/grace.webp" alt="Grace, the APGuard mascot" width="150" align="right">
 
-APGuard checks a linked AP ledger (vendors, contracts, purchase orders, goods receipts, invoices and payments) for duplicate billing, three-way match failures, off-contract pricing, payments without receipts, vendor master fraud and more. Every flag goes into a review queue with its full document chain and an audit trail. The detectors are scored for precision and recall against a synthetic ledger that contains both known exceptions and legitimate transactions designed to look suspicious.
+**Catches supplier bills that would make a company overpay, before the money goes out.**
+
+Companies pay thousands of supplier bills a year, and some of them are wrong. A supplier sends the same bill twice. A price is higher than the contract says. The company pays for goods that never arrived, or pays a "supplier" that is really a copy of another one with a different bank account. Each mistake is small, but across thousands of bills it adds up to real money.
+
+APGuard checks every bill and payment against the order, the delivery record and the contract. Anything suspicious is held for a person to review, with the paper trail attached.
 
 [![CI](https://github.com/smitkohale/APGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/smitkohale/APGuard/actions/workflows/ci.yml)
 
-**Read the write-up:** [Building and evaluating an AP leakage detector](docs/CASE_STUDY.md) · **Evaluation report:** [reports/EVALUATION.md](reports/EVALUATION.md)
+### Meet Grace
+
+Grace is APGuard's mascot. On the dashboard's **Start here** tab she checks six example bills: two are fine and get paid, four have a problem and are held for review.
+
+![Grace checks six bills: two are paid, four are held for review](docs/images/grace-demo.gif)
+
+**On the demo company's books** (made up, with known problems hidden in it so the results can be measured), APGuard checked **13,875 bills** and held **2,307 problems worth $24.6M**. It found every hidden problem and flagged none of the 1,663 legitimate bills that were built to look suspicious.
+
+### What it catches
+
+| Problem | In plain words |
+|---|---|
+| Same bill sent twice | The supplier billed the same goods again, sometimes with the bill number rewritten |
+| Billed for more than was delivered | The bill says 120 units, the warehouse received 90 |
+| Price higher than agreed | The unit price is above the price in the signed contract |
+| Same bill paid twice, or paid too much | A second payment, or a payment bigger than the bill |
+| Paid, but nothing was delivered | Money went out with no record of the goods arriving |
+| One big purchase split into small bills | Several bills just under the approval limit, to skip a manager's sign-off |
+| Copycat or brand-new supplier | A supplier sharing another's bank account, or paid a large sum days after being added |
+| Wrong tax, no purchase order, odd amounts, unusual prices | Four more checks, 13 in all ([full list](#detectors)) |
+
+Grace is from [smitkohale/grace](https://github.com/smitkohale/grace) (Apache-2.0).
 
 ### Live demo
 
@@ -14,11 +39,19 @@ APGuard checks a linked AP ledger (vendors, contracts, purchase orders, goods re
 
 If the app is asleep, click **"Yes, get this app back up!"** and give it about 30 seconds. Both run on free tiers: the dashboard sleeps after 12 hours without visitors, and the API takes about a minute to start after 15 idle minutes. Reviews are disabled on the public dashboard.
 
+A tour of the rest of the dashboard: the overview, the checks, the riskiest suppliers and one case with its paper trail.
+
 ![APGuard dashboard: overview, detectors, vendors and a case](docs/images/demo.gif)
 
 Python · pandas · PostgreSQL · SQLAlchemy · FastAPI · Streamlit · Plotly · scikit-learn · pytest · Hypothesis · Docker · GitHub Actions
 
 ---
+
+## For technical readers
+
+**Accounts payable leakage detection, with an honest evaluation.** APGuard checks a linked AP ledger (vendors, contracts, purchase orders, goods receipts, invoices and payments) for duplicate billing, three-way match failures, off-contract pricing, payments without receipts, vendor master fraud and more. Every flag goes into a review queue with its full document chain and an audit trail. The detectors are scored for precision and recall against a synthetic ledger that contains both known exceptions and legitimate transactions designed to look suspicious.
+
+**Read the write-up:** [Building and evaluating an AP leakage detector](docs/CASE_STUDY.md) · **Evaluation report:** [reports/EVALUATION.md](reports/EVALUATION.md)
 
 ## Results at a glance
 
@@ -31,7 +64,7 @@ On 54,514 synthetic records with 2,420 injected exceptions and 1,420 legitimate 
 | Look-alikes wrongly flagged | **0 of 1,663** (the naive version flagged 676) |
 | Injected leakage on flagged items | 100% of $24.6M |
 | Full run, 13,875 invoices | 0.8 s (the original row-by-row engine: 4.1 s for 9 rules) |
-| Tests | 102 (unit, property-based, evaluation regression, Postgres integration) |
+| Tests | 105 (unit, property-based, evaluation regression, Postgres integration) |
 
 ### What the extra logic buys
 
@@ -208,7 +241,7 @@ python scripts/evaluate.py
 ### Tests
 
 ```bash
-make test       # 84 unit, property-based and evaluation tests (needs generated data for the last group)
+make test       # 87 unit, property-based and evaluation tests (needs generated data for the last group)
 ```
 
 The integration tests drop and rebuild their own database, so point them at a disposable one:
