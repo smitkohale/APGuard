@@ -12,6 +12,7 @@ from pathlib import Path
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -22,6 +23,9 @@ from apguard.db import read_sql  # noqa: E402
 from apguard.evidence import evidence_for_flag  # noqa: E402
 from rules.engine import BENFORD, benford_test  # noqa: E402
 from rules.registry import RULES, SEVERITIES  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "dashboard"))
+from story import PLAIN, grace_data_uri, story_html  # noqa: E402
 
 st.set_page_config(page_title="APGuard", layout="wide", initial_sidebar_state="expanded")
 
@@ -74,6 +78,25 @@ h3 { font-size: 1.05rem !important; margin-top: 0.6rem !important; }
 .stTabs [data-baseweb="tab-list"] { gap: 1.6rem; border-bottom: 1px solid #E3E6EA; }
 .stTabs [data-baseweb="tab"] { padding: 0.5rem 0; font-size: 0.9rem; }
 [data-testid="stMetricValue"] { font-variant-numeric: tabular-nums; }
+.gr-hero { display: grid; grid-template-columns: 200px 1fr; gap: 1.6rem; align-items: center; margin: 0.2rem 0 1.2rem 0; }
+.gr-card-img { background: linear-gradient(180deg, #DCD1C8 0%, #F3E5DB 100%); border-radius: 10px; padding: 0.6rem; }
+.gr-card-img img { width: 100%; display: block; }
+.gr-kicker { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: #1E9E9A; font-weight: 600; }
+.gr-title { font-size: 1.45rem; font-weight: 600; color: #1A1D23; line-height: 1.25; margin: 0.25rem 0 0.5rem 0; }
+.gr-text { font-size: 0.95rem; color: #3A4250; line-height: 1.6; max-width: 820px; }
+.gr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+.gr-grid.two { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }
+.gr-pcard, .gr-ex { border: 1px solid #E3E6EA; border-radius: 8px; padding: 0.8rem 0.95rem; background: #fff;
+    display: flex; flex-direction: column; gap: 0.3rem; }
+.gr-pt { font-weight: 600; font-size: 0.92rem; color: #1A1D23; }
+.gr-pd { font-size: 0.84rem; color: #3A4250; line-height: 1.5; flex: 1; }
+.gr-pf { display: flex; justify-content: space-between; font-size: 0.78rem; color: #5F6B7A; border-top: 1px solid #F0F2F4;
+    padding-top: 0.4rem; margin-top: 0.2rem; }
+.gr-code { font-family: ui-monospace, Menlo, monospace; font-size: 0.72rem; color: #8A94A3; }
+.gr-ex-hd { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+.gr-ex-amt { font-size: 0.82rem; color: #B42318; font-weight: 600; white-space: nowrap; }
+@media (max-width: 700px) { .gr-hero { grid-template-columns: 1fr; } .gr-card-img { max-width: 180px; }
+    .gr-grid.two { grid-template-columns: 1fr; } }
 @media (max-width: 900px) { .ap-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
     .ap-kpi { border-bottom: 1px solid #E3E6EA; } }
 </style>
@@ -158,6 +181,15 @@ def vendor_amounts(vendor_id: int) -> pd.Series:
     return read_sql("SELECT total_amount FROM invoices WHERE vendor_id = :v", {"v": vendor_id})["total_amount"]
 
 
+@st.cache_data(ttl=CACHE_TTL, show_spinner=False)
+def load_ledger_size() -> dict:
+    row = read_sql("""SELECT (SELECT count(*) FROM invoices) AS bills,
+                              (SELECT COALESCE(sum(total_amount), 0) FROM invoices) AS billed,
+                              (SELECT count(*) FROM vendors) AS suppliers,
+                              (SELECT count(*) FROM payments) AS payments""").iloc[0]
+    return {k: float(v) for k, v in row.items()}
+
+
 def refresh() -> None:
     for fn in (load_flags, load_summary, load_vendor_risk, load_by_rule):
         fn.clear()
@@ -183,7 +215,7 @@ run_text = (f"Run {last_run.get('run_id')} &middot; {pd.Timestamp(last_run['fini
 st.markdown(f"""
 <div class="ap-header">
   <div><div class="ap-title">APGuard</div>
-       <div class="ap-sub">Accounts payable leakage monitoring</div></div>
+       <div class="ap-sub">Catches supplier bills that would make a company overpay, before the money goes out</div></div>
   <div class="ap-meta">{run_text}<br>{summary['active_flags']:,} active flags &middot;
        engine v{last_run.get('engine_version', '-')}</div>
 </div>""", unsafe_allow_html=True)
@@ -191,7 +223,7 @@ st.markdown(f"""
 with st.sidebar:
     st.markdown("### Filters")
     rule_opts = [c for c in RULES if c in set(flags["rule_code"])]
-    f_rules = st.multiselect("Detector", rule_opts, format_func=lambda c: f"{c}  {RULES[c].name}")
+    f_rules = st.multiselect("Problem type", rule_opts, format_func=lambda c: f"{c}  {PLAIN[c][0]}")
     f_sev = st.multiselect("Severity", SEVERITIES, format_func=str.capitalize)
     f_status = st.multiselect("Status", STATUSES, format_func=STATUS_LABELS.get)
     f_cat = st.radio("Detector type", ["All", "Controls", "Analytics"], horizontal=True)
@@ -225,13 +257,89 @@ def exposure(df: pd.DataFrame) -> tuple[float, float]:
     return float(net), float(c[c["invoice_id"].isna()]["amount_at_risk"].sum())
 
 
-tab_overview, tab_detectors, tab_vendors, tab_cases, tab_method = st.tabs(
-    ["Overview", "Detectors", "Vendors", "Case queue", "Methodology"])
+tab_start, tab_overview, tab_detectors, tab_vendors, tab_cases, tab_method = st.tabs(
+    ["Start here", "Overview", "Detectors", "Vendors", "Case queue", "Methodology"])
+
+# --------------------------------------------------------------------------- #
+# start here: Grace explains the project in plain English
+# --------------------------------------------------------------------------- #
+with tab_start:
+    ledger = load_ledger_size()
+    net_all, _ = exposure(flags)
+    problems = int((flags["category"] == "control").sum())
+    st.markdown(f"""
+<div class="gr-hero">
+  <div class="gr-card-img"><img src="{grace_data_uri()}" alt="Grace, the APGuard mascot"></div>
+  <div>
+    <div class="gr-kicker">Meet Grace, APGuard's bill checker</div>
+    <div class="gr-title">Companies pay thousands of supplier bills. Some of them are wrong.</div>
+    <div class="gr-text">A supplier sends the same bill twice. A price is higher than the contract says. A company
+    pays for goods that never arrived, or pays a supplier that doesn't really exist. Each mistake is small, but
+    across thousands of bills it adds up to real money. <b>APGuard checks every bill and payment before the money
+    goes out, and holds the suspicious ones for a person to review.</b> Watch Grace do it below.</div>
+  </div>
+</div>""", unsafe_allow_html=True)
+
+    components.html(story_html({"bills": f"{int(ledger['bills']):,}", "problems": f"{problems:,}",
+                                "at_risk": money(net_all)}), height=470)
+
+    st.markdown("### What Grace found in this company's books")
+    st.markdown('<div class="ap-note" style="margin-bottom:0.6rem">The company is made up: a realistic, generated set '
+                'of suppliers, orders, deliveries, bills and payments, with known problems hidden in it so we can '
+                'measure how many Grace finds (all of them, with very few false alarms).</div>', unsafe_allow_html=True)
+    kpi_row([
+        ("Bills checked", f"{int(ledger['bills']):,}", f"worth {money(ledger['billed'])}"),
+        ("Suppliers", f"{int(ledger['suppliers']):,}", f"{int(ledger['payments']):,} payments made"),
+        ("Problems held for review", f"{problems:,}", f"{summary['vendors_flagged']:,} suppliers involved"),
+        ("Money that would have been lost", money(net_all), "counted once per bill"),
+    ])
+
+    st.markdown("### The problems Grace looks for")
+    counts = flags.groupby("rule_code").agg(n=("flag_id", "size"), amt=("amount_at_risk", "sum"))
+    cards = []
+    for code, (title, text) in PLAIN.items():
+        n = int(counts.loc[code, "n"]) if code in counts.index else 0
+        amt = float(counts.loc[code, "amt"]) if code in counts.index else 0.0
+        found = f"{n:,} found" + (f" &middot; {money(amt)}" if amt else "")
+        cards.append(f'<div class="gr-pcard"><div class="gr-pt">{title}</div><div class="gr-pd">{text}</div>'
+                     f'<div class="gr-pf"><span>{found}</span><span class="gr-code">{code}</span></div></div>')
+    st.markdown(f'<div class="gr-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+    st.markdown("### Real cases from this ledger")
+    examples = []
+    for code in ["R1", "R3", "R2", "R10"]:
+        sub = flags[flags["rule_code"] == code].sort_values("amount_at_risk", ascending=False)
+        if not sub.empty:
+            r = sub.iloc[0]
+            examples.append(f'<div class="gr-ex"><div class="gr-ex-hd"><span class="gr-pt">{PLAIN[code][0]}</span>'
+                            f'<span class="gr-ex-amt">{money(r["amount_at_risk"], compact=False)} at risk</span></div>'
+                            f'<div class="gr-pd"><b>{r["vendor_name"]}</b>: {r["details"]}</div></div>')
+    st.markdown(f'<div class="gr-grid two">{"".join(examples)}</div>', unsafe_allow_html=True)
+    st.markdown('<div class="ap-note">Open the <b>Case queue</b> tab and click any row to see every document behind '
+                'a case: the contract, the order, the delivery, the bills and the payments.</div>',
+                unsafe_allow_html=True)
+
+    st.markdown("### Where to go next")
+    st.markdown("""
+<div class="gr-grid">
+  <div class="gr-pcard"><div class="gr-pt">Overview</div><div class="gr-pd">The big picture: how much money is at risk,
+  from which kinds of problem, and how many cases are still open.</div></div>
+  <div class="gr-pcard"><div class="gr-pt">Detectors</div><div class="gr-pd">How well each check works, measured
+  against the known hidden problems, and how it compares with a simpler version and a machine-learning model.</div></div>
+  <div class="gr-pcard"><div class="gr-pt">Vendors</div><div class="gr-pd">Which suppliers look riskiest, and why.</div></div>
+  <div class="gr-pcard"><div class="gr-pt">Case queue</div><div class="gr-pd">Every held item, with its paper trail.
+  This is where a reviewer would confirm a problem or dismiss a false alarm.</div></div>
+  <div class="gr-pcard"><div class="gr-pt">Methodology</div><div class="gr-pd">How it works under the hood, and what
+  its limits are.</div></div>
+</div>""", unsafe_allow_html=True)
 
 # --------------------------------------------------------------------------- #
 # overview
 # --------------------------------------------------------------------------- #
 with tab_overview:
+    st.markdown('<div class="ap-note" style="margin-bottom:0.8rem">The big picture. <b>Net exposure</b> is the money '
+                'that would have been lost if every held bill had been paid, counting each bill once.</div>',
+                unsafe_allow_html=True)
     ctrl = view[view["category"] == "control"]
     gross = float(ctrl["amount_at_risk"].sum())
     net, vendor_level = exposure(view)
@@ -311,12 +419,15 @@ with tab_detectors:
         def p100(x):
             return None if x is None or pd.isna(x) else 100 * x
         rows.append({
-            "Code": code, "Detector": spec.name, "Control tested": spec.control,
+            "Code": code, "Detector": spec.name, "In plain words": PLAIN[code][0], "Control tested": spec.control,
             "Flags": int(r["flag_count"]) if r is not None else 0,
             "At risk": float(r["total_at_risk"]) if r is not None else 0.0,
             "Test precision": p100(sc.get("precision")), "Test recall": p100(sc.get("recall")),
             "Reviewer precision": p100(r["confirmed"] / reviewed_n) if reviewed_n else None,
         })
+    st.markdown('<div class="ap-note" style="margin-bottom:0.8rem">One row per check Grace runs. <b>Test precision</b> '
+                'is how often a flag is a real problem; <b>test recall</b> is how many of the hidden problems were '
+                'found.</div>', unsafe_allow_html=True)
     st.markdown("### Detector register")
     pct_col = st.column_config.NumberColumn(format="%.1f%%")
     st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True, height=35 * (len(rows) + 1) + 3,
@@ -382,6 +493,9 @@ with tab_detectors:
 # --------------------------------------------------------------------------- #
 with tab_vendors:
     vr = load_vendor_risk()
+    st.markdown('<div class="ap-note" style="margin-bottom:0.8rem">Suppliers ranked by how worried you should be: '
+                'how much of what they bill is suspect, how much money that is, and whether the supplier itself '
+                'looks fake.</div>', unsafe_allow_html=True)
     st.markdown("### Vendor risk ranking")
     st.markdown('<div class="ap-note">Score 0-100: 40% exposure as a share of the vendor\'s spend, 30% net exposure, '
                 '30% vendor-integrity signal (cloned record R10, paid days after creation R11, Benford '
@@ -444,6 +558,8 @@ with tab_vendors:
 # case queue
 # --------------------------------------------------------------------------- #
 with tab_cases:
+    st.markdown('<div class="ap-note" style="margin-bottom:0.8rem">Every item Grace held for review, largest first. '
+                'Click a row to see its paper trail and history.</div>', unsafe_allow_html=True)
     st.markdown("### Case queue")
     queue = view.sort_values(["amount_at_risk"], ascending=False).reset_index(drop=True)
     st.caption(f"{len(queue):,} flags. Select a row to open the case.")

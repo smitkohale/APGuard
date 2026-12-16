@@ -1,0 +1,205 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root { --ink:#1A1D23; --muted:#5F6B7A; --line:#E3E6EA; --navy:#1F3A5F; --teal:#1E9E9A; --teal-soft:#E3F4F3;
+        --red:#B42318; --red-soft:#FCEBE9; --paper:#FFFFFF; }
+* { box-sizing:border-box; }
+html,body { margin:0; background:transparent; font-family:Inter,-apple-system,'Segoe UI',sans-serif; color:var(--ink); }
+.stage { position:relative; height:calc(100vh - 4px); min-height:400px; border:1px solid var(--line); border-radius:10px; overflow:hidden;
+         background:linear-gradient(180deg,#EEE7E1 0%,#F8F3EE 100%); }
+.floor { position:absolute; left:0; right:0; bottom:0; height:46px; background:#E6DDD5; border-top:1px solid #DCD1C8; }
+.steps { position:absolute; top:12px; left:14px; display:flex; gap:6px; z-index:5; }
+.step { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(255,255,255,.65); color:var(--muted);
+        border:1px solid transparent; transition:all .3s; }
+.step.on { background:#fff; color:var(--navy); border-color:var(--navy); font-weight:600; }
+.zone-label { display:block; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+.inbox { position:absolute; left:2%; top:92px; width:13%; min-width:86px; }
+.paper { height:12px; background:#fff; border:1px solid #D8D0C8; border-radius:2px; margin-top:-4px; }
+.tray { position:absolute; right:2%; width:23%; min-width:150px; border-radius:8px; padding:10px 12px; background:#fff;
+        border:1px solid var(--line); transition:transform .25s; }
+.tray.pay { top:60px; border-top:3px solid var(--teal); }
+.tray.review { top:210px; border-top:3px solid var(--red); }
+.tray.bump { transform:scale(1.05); }
+.tray h4 { margin:0; font-size:12px; font-weight:600; }
+.tray .n { font-size:26px; font-weight:600; margin-top:2px; font-variant-numeric:tabular-nums; }
+.tray .s { font-size:11px; color:var(--muted); }
+.bill { position:absolute; width:200px; background:var(--paper); border:1px solid #D8D0C8; border-radius:4px;
+        padding:10px 12px 40px; box-shadow:0 6px 16px rgba(26,29,35,.10); font-size:12px; z-index:4;
+        transition:left .8s cubic-bezier(.4,.1,.2,1), top .8s cubic-bezier(.4,.1,.2,1), transform .8s, opacity .5s; overflow:hidden; }
+.bill .hd { display:flex; justify-content:space-between; font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+.bill .v { font-weight:600; margin-top:6px; font-size:13px; }
+.bill .l { color:var(--muted); margin-top:4px; }
+.bill .t { display:flex; justify-content:space-between; border-top:1px dashed #D8D0C8; margin-top:8px; padding-top:6px; font-weight:600; }
+.scan { position:absolute; left:0; right:0; height:2px; background:var(--teal); box-shadow:0 0 8px var(--teal); top:0; opacity:0; }
+.scan.go { opacity:1; animation:scan 1.1s ease-in-out infinite alternate; }
+@keyframes scan { from { top:6px; } to { top:calc(100% - 8px); } }
+.stamp { position:absolute; left:12px; bottom:8px; padding:3px 8px; border:2px solid; border-radius:4px; font-weight:600;
+         font-size:11px; text-transform:uppercase; letter-spacing:.05em; transform:rotate(-8deg) scale(2); opacity:0;
+         transition:transform .25s cubic-bezier(.3,1.6,.6,1), opacity .2s; background:rgba(255,255,255,.85); }
+.stamp.show { transform:rotate(-8deg) scale(1); opacity:1; }
+.stamp.ok { color:var(--teal); border-color:var(--teal); }
+.stamp.bad { color:var(--red); border-color:var(--red); }
+.checks { position:absolute; left:15%; top:262px; width:22%; min-width:180px; z-index:3; }
+.chk { display:flex; gap:8px; align-items:flex-start; font-size:12px; padding:5px 0; opacity:.25; transition:opacity .3s; }
+.chk.done { opacity:1; }
+.chk .ic { flex:0 0 18px; height:18px; border-radius:50%; border:1.5px solid #C9C2BB; display:flex; align-items:center;
+           justify-content:center; background:#fff; }
+.chk.ok .ic { background:var(--teal); border-color:var(--teal); }
+.chk.bad .ic { background:var(--red); border-color:var(--red); }
+.chk .why { display:block; color:var(--red); font-size:11px; margin-top:1px; }
+.grace { position:absolute; bottom:28px; left:44%; width:min(150px, 15vw); z-index:3;
+         transition:left .9s cubic-bezier(.45,.05,.3,1); }
+.grace img { width:100%; display:block; transform-origin:50% 90%; animation:idle 2.4s ease-in-out infinite; }
+.grace.walk img { animation:walk .3s ease-in-out infinite alternate; }
+.grace.think img { animation:think 1.6s ease-in-out infinite; }
+.grace.happy img { animation:hop .45s ease-out 2; }
+.grace.alarm img { animation:alarm .5s ease-out 1, shake .08s linear 6 .5s; }
+@keyframes idle { 0%,100% { transform:translateY(0) scale(1,1); } 50% { transform:translateY(-3px) scale(1.01,.99); } }
+@keyframes walk { from { transform:translateY(0) rotate(-3deg); } to { transform:translateY(-7px) rotate(3deg); } }
+@keyframes think { 0%,100% { transform:rotate(-4deg); } 50% { transform:rotate(-1deg) translateY(-2px); } }
+@keyframes hop { 0% { transform:translateY(0); } 40% { transform:translateY(-22px); } 100% { transform:translateY(0); } }
+@keyframes alarm { 0% { transform:translateY(0) scale(1); } 35% { transform:translateY(-28px) scale(1.04); } 100% { transform:translateY(0); } }
+@keyframes shake { 0%,100% { transform:translateX(0); } 50% { transform:translateX(3px); } }
+.cube { position:absolute; width:9px; height:9px; background:#4CC9C4; border-radius:1px; z-index:2; animation:float 3s ease-in-out infinite; }
+@keyframes float { 0%,100% { transform:translateY(0) rotate(0); } 50% { transform:translateY(-10px) rotate(20deg); } }
+.bubble { position:absolute; top:52px; left:39%; width:35%; min-width:220px; background:#fff; border:1px solid var(--line);
+          border-radius:10px; padding:10px 13px; font-size:13.5px; line-height:1.45; z-index:6;
+          box-shadow:0 4px 14px rgba(26,29,35,.08); }
+.bubble:after { content:""; position:absolute; bottom:-7px; left:46px; width:12px; height:12px; background:#fff;
+                border-right:1px solid var(--line); border-bottom:1px solid var(--line); transform:rotate(45deg); }
+.bubble .who { font-size:11px; font-weight:600; color:var(--teal); text-transform:uppercase; letter-spacing:.06em; margin-bottom:2px; }
+.bubble.bad { border-color:#F1C4BF; }
+.controls { position:absolute; left:14px; bottom:10px; display:flex; gap:8px; align-items:center; z-index:7; }
+.controls button { font:inherit; font-size:12px; padding:4px 11px; border-radius:6px; border:1px solid #CFC6BE; background:#fff;
+                   color:var(--ink); cursor:pointer; }
+.controls button:hover { border-color:var(--navy); }
+.controls span { font-size:12px; color:var(--muted); }
+@media (max-width:720px) {
+  .inbox { display:none; } .tray { width:45%; min-width:0; padding:7px 10px; } .tray .s { display:none; }
+  .tray .n { font-size:20px; }
+  .tray.pay { top:auto; bottom:56px; right:auto; left:3%; } .tray.review { top:auto; bottom:56px; right:3%; }
+  .bubble { left:3%; width:94%; top:46px; min-width:0; } .bubble:after { left:auto; right:50px; }
+  .grace { width:110px; bottom:auto; top:170px; } .checks { display:none; }
+  .steps .step:not(.on) { display:none; }
+}
+@media (prefers-reduced-motion: reduce) { *, *:before, *:after { animation:none !important; transition:none !important; } }
+</style></head>
+<body>
+<div class="stage" id="stage" role="img" aria-label="Animation: Grace, the APGuard mascot, checks supplier bills and holds the suspicious ones for review">
+  <div class="floor"></div>
+  <div class="steps"><div class="step" id="s1">1. A bill arrives</div><div class="step" id="s2">2. Grace checks it</div>
+    <div class="step" id="s3">3. Pay it, or hold it for review</div></div>
+  <div class="inbox"><div class="zone-label">Incoming bills</div><div style="margin-top:8px" id="pile"></div></div>
+  <div class="tray pay" id="tPay"><h4>Safe to pay</h4><div class="n" id="nPay">0</div><div class="s" id="sPay">$0 paid</div></div>
+  <div class="tray review" id="tRev"><h4>Held for review</h4><div class="n" id="nRev">0</div><div class="s" id="sRev">$0 stopped from going out</div></div>
+  <div class="checks" id="checks"></div>
+  <div class="bubble" id="bubble" aria-live="polite"><div class="who">Grace</div><div id="say"></div></div>
+  <div class="grace" id="grace"><img src="__GRACE__" alt="Grace, the APGuard mascot"></div>
+  <div class="cube" id="c1"></div><div class="cube" id="c2" style="animation-delay:-1.4s;width:7px;height:7px"></div>
+  <div class="bill" id="bill"></div>
+  <div class="controls"><button id="pause">Pause</button><button id="replay">Start over</button><span id="count"></span></div>
+</div>
+<script>
+const D = __DATA__;
+const $ = id => document.getElementById(id);
+const stage = $('stage'), grace = $('grace'), bill = $('bill'), bubble = $('bubble');
+const fmt = n => '$' + n.toLocaleString('en-US');
+let paused = false, gen = 0;
+const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function sleep(ms, g) {
+  return new Promise((res, rej) => {
+    let left = reduce ? Math.min(ms, 900) : ms;
+    const t = setInterval(() => {
+      if (g !== gen) { clearInterval(t); rej('stop'); return; }
+      if (!paused) left -= 50;
+      if (left <= 0) { clearInterval(t); res(); }
+    }, 50);
+  });
+}
+const W = () => stage.clientWidth, narrow = () => W() <= 720;
+function placeGrace(pct) {
+  grace.style.left = pct + '%';
+  const gw = grace.clientWidth || 150, x = stage.clientWidth * pct / 100;
+  const base = narrow() ? stage.clientHeight - 170 - gw * 0.95 : 28;
+  $('c1').style.left = (x + gw * 0.98) + 'px'; $('c1').style.bottom = (base + gw * 0.62) + 'px';
+  $('c2').style.left = (x + gw * 1.08) + 'px'; $('c2').style.bottom = (base + gw * 0.5) + 'px';
+  $('c1').style.top = $('c2').style.top = 'auto';
+}
+function mood(m) { grace.className = 'grace' + (m ? ' ' + m : ''); }
+async function walk(pct, g) {
+  mood('walk');
+  placeGrace(pct); await sleep(950, g); mood('');
+}
+function say(t, bad) { $('say').textContent = t; bubble.classList.toggle('bad', !!bad); }
+function step(n) { [1,2,3].forEach(i => $('s' + i).classList.toggle('on', i === n)); }
+function pile(n) { $('pile').innerHTML = '<div class="paper"></div>'.repeat(Math.max(0, n)); }
+function billPos(where) {
+  const w = W(), h = stage.clientHeight;
+  const spots = narrow()
+    ? { inbox:[-220, 120, 1, 1], desk:[w*0.03, 150, 1, 1], pay:[w*0.06, h-120, .3, 0], review:[w*0.6, h-120, .3, 0] }
+    : { inbox:[w*0.02, 110, .55, 1], desk:[w*0.15, 96, 1, 1], pay:[w*0.79, 60, .3, 0], review:[w*0.79, 210, .3, 0] };
+  const [x, y, s, o] = spots[where];
+  bill.style.left = x + 'px'; bill.style.top = y + 'px';
+  bill.style.transform = 'scale(' + s + ')'; bill.style.transformOrigin = 'left top'; bill.style.opacity = o;
+}
+function drawChecks() {
+  $('checks').innerHTML = D.checks.map((c, i) => '<div class="chk" id="k' + i + '"><div class="ic"></div><div>' + c +
+    '<span class="why" id="w' + i + '"></span></div></div>').join('');
+}
+const tick = '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 5.2l2.2 2.2L8.5 2.6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const cross = '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2.2 2.2l5.6 5.6M7.8 2.2L2.2 7.8" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>';
+
+async function run(g) {
+  let pay = 0, payAmt = 0, rev = 0, revAmt = 0;
+  $('nPay').textContent = '0'; $('sPay').textContent = '$0 paid';
+  $('nRev').textContent = '0'; $('sRev').textContent = '$0 stopped from going out';
+  placeGrace(narrow() ? 64 : 48); mood('');
+  for (let i = 0; i < D.scenes.length; i++) {
+    const sc = D.scenes[i];
+    $('count').textContent = 'Bill ' + (i + 1) + ' of ' + D.scenes.length;
+    pile(D.scenes.length - i);
+    drawChecks();
+    bill.innerHTML = '<div class="hd"><span>Invoice</span><span>' + sc.number + '</span></div><div class="v">' + sc.vendor +
+      '</div><div class="l">' + sc.line + '</div><div class="t"><span>Total</span><span>' + fmt(sc.total) + '</span></div>' +
+      '<div class="scan" id="scan"></div><div class="stamp" id="stamp"></div>';
+    bill.style.transition = 'none'; billPos('inbox'); void bill.offsetWidth; bill.style.transition = '';
+    step(1); say(sc.intro);
+    await walk(narrow() ? 64 : 39, g);
+    billPos('desk'); await sleep(900, g);
+    step(2); mood('think'); $('scan').classList.add('go');
+    for (let k = 0; k < D.checks.length; k++) {
+      await sleep(650, g);
+      const el = $('k' + k), bad = sc.fail === k;
+      el.classList.add('done', bad ? 'bad' : 'ok'); el.querySelector('.ic').innerHTML = bad ? cross : tick;
+      if (bad) { $('w' + k).textContent = sc.why; break; }
+    }
+    $('scan').classList.remove('go');
+    const bad = sc.fail !== null && sc.fail !== undefined;
+    const st = $('stamp'); st.className = 'stamp ' + (bad ? 'bad' : 'ok'); st.textContent = bad ? sc.stamp : 'Safe to pay';
+    await sleep(200, g); st.classList.add('show');
+    mood(bad ? 'alarm' : 'happy'); say(sc.verdict, bad); step(3);
+    await sleep(bad ? 3400 : 2300, g);
+    await walk(narrow() ? 64 : 56, g);
+    billPos(bad ? 'review' : 'pay'); await sleep(800, g);
+    const tray = bad ? $('tRev') : $('tPay');
+    tray.classList.add('bump'); setTimeout(() => tray.classList.remove('bump'), 250);
+    if (bad) { rev++; revAmt += sc.risk; $('nRev').textContent = rev; $('sRev').textContent = fmt(revAmt) + ' stopped from going out'; }
+    else { pay++; payAmt += sc.total; $('nPay').textContent = pay; $('sPay').textContent = fmt(payAmt) + ' paid'; }
+    await sleep(500, g);
+  }
+  $('checks').innerHTML = ''; step(0); pile(0);
+  await walk(narrow() ? 64 : 48, g); mood('happy');
+  say('That was 6 example bills: ' + pay + ' paid, ' + rev + ' held. On the real ledger below I checked ' + D.stats.bills +
+      ' bills and held ' + D.stats.problems + ' problems worth ' + D.stats.at_risk + '.');
+  $('count').textContent = 'Done. Starting again shortly.';
+  await sleep(9000, g);
+  run(g).catch(() => {});
+}
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Play' : 'Pause';
+  stage.querySelectorAll('*').forEach(e => e.style.animationPlayState = paused ? 'paused' : ''); };
+$('replay').onclick = () => { gen++; paused = false; $('pause').textContent = 'Pause'; run(gen).catch(() => {}); };
+window.addEventListener('resize', () => placeGrace(parseFloat(grace.style.left) || 48));
+run(gen).catch(() => {});
+</script></body></html>
